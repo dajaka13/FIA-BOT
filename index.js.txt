@@ -1,0 +1,70 @@
+const { Client, GatewayIntentBits, Partials, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildMembers,
+  ],
+  partials: [Partials.Message, Partials.Channel, Partials.Reaction],
+});
+
+client.once('ready', () => {
+  console.log(`✅ Logged in as ${client.user.tag}!`);
+});
+
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand()) return;
+
+  if (interaction.commandName === 'sign') {
+    const player = interaction.options.getUser('player');
+    const teamName = interaction.options.getString('team');
+    const signingsChannel = interaction.guild.channels.cache.find(c => c.name === 'signings');
+
+    if (!signingsChannel) {
+      return interaction.reply({ content: "Couldn't find a channel named #signings.", ephemeral: true });
+    }
+
+    const contractEmbed = new EmbedBuilder()
+      .setTitle('🏈 Contract Offer')
+      .setDescription(`${player}, you have been offered a contract from **${teamName}**.\n\nDo you accept or decline?`)
+      .setColor('Blue');
+
+    const buttons = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('accept').setLabel('Accept ✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId('decline').setLabel('Decline ❌').setStyle(ButtonStyle.Danger),
+    );
+
+    const msg = await signingsChannel.send({ content: `${player}`, embeds: [contractEmbed], components: [buttons] });
+    await interaction.reply({ content: `Contract sent to ${player} in #signings!`, ephemeral: true });
+
+    const collector = msg.createMessageComponentCollector({ time: 60000 });
+
+    collector.on('collect', async (i) => {
+      if (i.user.id !== player.id) {
+        return i.reply({ content: "You can't respond to this contract!", ephemeral: true });
+      }
+
+      if (i.customId === 'accept') {
+        let role = interaction.guild.roles.cache.find(r => r.name.toLowerCase() === teamName.toLowerCase());
+        if (!role) {
+          role = await interaction.guild.roles.create({
+            name: teamName,
+            color: 'Blue',
+            reason: 'New team role created',
+          });
+        }
+
+        const member = await interaction.guild.members.fetch(player.id);
+        await member.roles.add(role);
+
+        await i.update({ content: `${player} accepted the contract with **${teamName}**! 🏆`, embeds: [], components: [] });
+      } else if (i.customId === 'decline') {
+        await i.update({ content: `${player} declined the contract from **${teamName}**. ❌`, embeds: [], components: [] });
+      }
+    });
+  }
+});
+
+client.login(process.env.TOKEN);
